@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Analizador Léxico, Sintáctico y Árbol</title>
+<title>Analizador de Lenguajes: Léxico, Sintáctico, Semántico, Tabla de Símbolos y Árboles</title>
 <style>
     body { font-family: system-ui, Arial, sans-serif; margin: 0; background:#f5f8fb; color:#222; }
     header { background:#2a4d7a; color:#fff; padding:18px 30px; }
@@ -57,11 +57,24 @@
   #syntax-inline ul { margin:0; padding-left:16px; columns:2; }
   #syntax-inline .success { color:#0d6e23; }
   #syntax-inline .error { color:#b30018; }
+  .warning { color:#8a6d00; font-weight:600; }
+  /* Soporte Tabla de Símbolos y Árbol Semántico */
+  .grid-2 { display:grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap:18px; }
+  .tag { display:inline-block; font-size:11px; padding:1px 6px; border-radius:10px; border:1px solid #adc1d6; background:#eef5fc; color:#234; margin-left:6px; }
+  .tag.type-int { background:#eef7ee; border-color:#8fc18f; color:#265c26; }
+  .tag.type-float { background:#eef7ff; border-color:#8fb6e1; color:#1e4a86; }
+  .tag.type-string { background:#fff3e6; border-color:#e6b27b; color:#7a4b00; }
+  .tag.type-bool { background:#f0eaff; border-color:#b59be6; color:#4a2d86; }
+  .tag.type-void { background:#f5f7f9; border-color:#cbd4e2; color:#556; }
 </style>
 </head>
 <body>
 <header>
-  <h1>Analizador Léxico y Sintáctico LR + Árbol Sintáctico</h1>
+  <h1>Analizador de Lenguajes — Léxico, Sintáctico y Semántico con Árboles y Tabla de Símbolos</h1>
+  <div style="margin-top:6px; font-size:12px; opacity:.9; display:flex; gap:10px; align-items:center;">
+    <span id="app-version" style="display:inline-block; padding:2px 8px; border-radius:12px; background:#eef5fc; border:1px solid #9fb4cc; color:#1a3858;">cargando…</span>
+    <button type="button" onclick="forceReload()" style="background:#4b6b8f; padding:4px 10px; font-size:12px;">Forzar recarga</button>
+  </div>
 </header>
 <main>
   <div class="panel">
@@ -122,6 +135,7 @@
   </div>
 
   <div class="panel">
+
     <h2>Animación LR (Ejemplo reducido E → id + id)</h2>
     <table>
         <tr><th>Estado</th><th>id</th><th>+</th><th>$</th><th>E</th></tr>
@@ -136,6 +150,38 @@
       <tbody id="animation-body-1"></tbody>
     </table>
     <button onclick="startAnimation1()">Iniciar Animación</button>
+  </div>
+
+  <!-- NUEVAS SECCIONES -->
+  <div class="panel" id="tabla-simbolos-panel">
+    <h2>Tabla de Símbolos</h2>
+    <div id="tabla-simbolos">
+      <!-- Aquí se mostrará la tabla de símbolos generada por el análisis semántico -->
+    </div>
+  </div>
+
+  <div class="panel" id="analisis-semantico-panel">
+    <h2>Análisis Semántico</h2>
+    <div id="analisis-semantico">
+      <!-- Aquí se mostrarán los resultados del análisis semántico -->
+    </div>
+  </div>
+
+  <div class="panel" id="arbol-semantico-panel">
+    <h2>Árbol Semántico</h2>
+    <div id="arbol-semantico">
+      <!-- Aquí se mostrará el árbol semántico -->
+    </div>
+  </div>
+
+  <div class="panel" id="asm-panel">
+    <h2>Código Ensamblador (Ejemplo)</h2>
+    <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:8px;">
+      <button type="button" onclick="generarASMDeEjemplo()">Generar desde Ejemplo</button>
+      <button type="button" onclick="copiarASM()">Copiar</button>
+      <button type="button" onclick="descargarASM()">Descargar</button>
+    </div>
+    <pre id="asm-code" style="background:#0b1220; color:#d4e1f7; padding:12px; border-radius:8px; max-height:400px; overflow:auto; font-size:12px;"></pre>
   </div>
 
 </main>
@@ -305,11 +351,35 @@ function analizar(){
   ultimosTokens = tokens;
   renderTokens(tokens);
   renderLexErrors(errors);
-  if(errors.length){ document.getElementById('syntax').innerHTML=''; document.getElementById('parse-tree').innerHTML=''; ultimoArbol=null; return; }
+  if(errors.length){
+    document.getElementById('syntax').innerHTML='';
+    document.getElementById('parse-tree').innerHTML='';
+    const ts=document.getElementById('tabla-simbolos'); if(ts) ts.innerHTML='';
+    const as=document.getElementById('analisis-semantico'); if(as) as.innerHTML='';
+    const ar=document.getElementById('arbol-semantico'); if(ar) ar.innerHTML='';
+    ultimoArbol=null; return;
+  }
   const result=parser(tokens);
   renderSyntax(result);
-  if(result.root){ ultimoArbol=result.root; renderParseTree(result.root); aplicarProfundidad(document.getElementById('depthRange')?document.getElementById('depthRange').value:40); }
-    if(autoScroll){ const cont=document.getElementById('tree'); if(cont){ cont.scrollIntoView({behavior:'smooth',block:'center'}); } }
+  if(result.root){
+    ultimoArbol=result.root;
+    renderParseTree(result.root);
+    aplicarProfundidad(document.getElementById('depthRange')?document.getElementById('depthRange').value:40);
+    // Tabla de símbolos + Semántico + Árbol Semántico
+    const sym = buildSymbolTable(result.root);
+    const sem = semanticAnalyze(result.root, sym);
+    renderSymbolTable(sym, sem);
+    renderSemanticAnalysis(sem);
+    renderSemanticTree(result.root);
+    // Generar ensamblador automáticamente
+    const asm = generateAssembly(result.root, sym);
+    const asmEl = document.getElementById('asm-code'); if(asmEl) asmEl.textContent = asm;
+  } else {
+    const ts=document.getElementById('tabla-simbolos'); if(ts) ts.innerHTML='';
+    const as=document.getElementById('analisis-semantico'); if(as) as.innerHTML='';
+    const ar=document.getElementById('arbol-semantico'); if(ar) ar.innerHTML='';
+  }
+  if(autoScroll){ const cont=document.getElementById('tree-panel'); if(cont){ cont.scrollIntoView({behavior:'smooth',block:'center'}); } }
 }
 
 // ==================== Render =====================
@@ -336,6 +406,404 @@ function renderSyntax(res){
 function toggleAutoScroll(){ autoScroll=!autoScroll; const b=document.getElementById('btnAutoScroll'); if(b){ b.style.opacity=autoScroll?'1':'0.55'; b.textContent= autoScroll? '⬇️ AutoScroll':'⏸️ AutoScroll'; } }
 function renderParseTree(root){ const container=document.getElementById('parse-tree'); container.innerHTML = buildTreeHTML(root); etiquetarProfundidades(); enableTreeToggles(); }
 function buildTreeHTML(node){ if(!node) return ''; const isTerminal=node.type==='T'||(node.token && node.children.length===0); const hasChildren=node.children&&node.children.length; const cls='node-label '+(isTerminal?'node-terminal':'')+(hasChildren?' has-children':''); const label=isTerminal?`<span class="node-type">${escapeHtml(node.label)}</span>${node.token?`: <span class=\"node-token\">${escapeHtml(node.token.value)}</span>`:''}`:`<span class="node-type">${escapeHtml(node.label)}</span>`; if(!hasChildren){ return `<ul><li class="leaf"><span class="${cls}">${label}</span></li></ul>`;} let html=`<ul><li class="branch"><span class="${cls}">${label}</span>`; node.children.forEach(ch=> html+=buildTreeHTML(ch)); html+='</li></ul>'; return html; }
+
+// ==================== Tabla de Símbolos =====================
+function buildSymbolTable(root){
+  const functions=[]; const variables=[]; const errors=[];
+  const funcMap=new Map();
+  const globals=new Map();
+  function collectVarNamesFromDefVar(node){
+    const names=[]; if(!node||!node.children||!node.children.length) return {type:null, names};
+    const tipoTok = node.children.find(c=>c.token && c.token.type==='tipo')?.token;
+    if(!tipoTok) return {type:null, names};
+    const baseType = tipoTok.value;
+    const firstIdTok = node.children.find(c=>c.token && c.token.type==='identificador')?.token;
+    if(firstIdTok) names.push(firstIdTok.value);
+    function walkLista(n){ if(!n) return; if(n.token){ if(n.token.type==='identificador') names.push(n.token.value); }
+      if(n.children) n.children.forEach(walkLista);
+    }
+    const lista = node.children.find(c=>c.label==='ListaVar');
+    if(lista) walkLista(lista);
+    return {type:baseType, names:[...new Set(names)]};
+  }
+  function extractParams(paramNode){ const params=[]; let pendingType=null; (function walk(n){ if(!n) return; if(n.token){ if(n.token.type==='tipo'){ pendingType=n.token.value; } else if(n.token.type==='identificador' && pendingType){ params.push({name:n.token.value, type:pendingType}); pendingType=null; } }
+    if(n.children) n.children.forEach(walk);
+  })(paramNode); return params; }
+  function walk(node, stack){
+    if(!node) return;
+    const newStack=[...stack,node.label];
+    if(node.label==='DefFunc'){
+      const retType=node.children.find(c=>c.token && c.token.type==='tipo')?.token?.value||'void';
+      const name=node.children.find(c=>c.token && c.token.type==='identificador')?.token?.value||'__anon';
+      const paramNode=node.children.find(c=>c.label==='Parametros');
+      const params= paramNode? extractParams(paramNode): [];
+      if(funcMap.has(name)) errors.push(`Función redeclarada: ${name}`);
+      funcMap.set(name,{returnType:retType, params});
+      functions.push({name, returnType:retType, params});
+      const localVars=new Map();
+      params.forEach(p=>{ if(localVars.has(p.name)) errors.push(`Parámetro duplicado '${p.name}' en función ${name}`); else localVars.set(p.name,p.type); variables.push({name:p.name, type:p.type, scope:name}); });
+      const bloq=node.children.find(c=>c.label==='BloqFunc');
+      (function walkLocals(n){ if(!n) return; if(n.label==='DefVar'){ const {type, names}=collectVarNamesFromDefVar(n); names.forEach(vn=>{ if(localVars.has(vn)) errors.push(`Variable local redeclarada '${vn}' en función ${name}`); else { localVars.set(vn,type); variables.push({name:vn, type, scope:name}); } }); }
+        if(n.children) n.children.forEach(walkLocals);
+      })(bloq);
+    }
+    else if(node.label==='DefVar' && !stack.includes('DefFunc')){
+      const {type, names}=collectVarNamesFromDefVar(node);
+      names.forEach(vn=>{ if(globals.has(vn)) errors.push(`Variable global redeclarada '${vn}'`); else { globals.set(vn,type); variables.push({name:vn, type, scope:'global'}); } });
+    }
+    if(node.children) node.children.forEach(ch=> walk(ch, newStack));
+  }
+  walk(root, []);
+  return { functions, variables, errors, maps:{ functions:funcMap, globals } };
+}
+
+function renderSymbolTable(sym, sem){
+  const cont=document.getElementById('tabla-simbolos'); if(!cont) return;
+  const unusedFuncs = new Set(sem?.unused?.functions || []);
+  const unusedVars = new Set((sem?.unused?.variables || []).map(v=> v.name + '@' + v.scope));
+  const fRows = sym.functions.map(f=>{
+    const params = f.params.map(p=>`${p.type} ${p.name}`).join(', ');
+    const extra = unusedFuncs.has(f.name) ? ' <span class="tag" style="border-color:#e6c35a;background:#fff7d1;color:#6a4f00;">no usada</span>' : '';
+    return `<tr><td>${escapeHtml(f.name)}${extra}</td><td>${escapeHtml(f.returnType)}</td><td>${escapeHtml(params)}</td></tr>`;
+  }).join('');
+  const vRows = sym.variables.map(v=>{ const key=v.name+'@'+v.scope; const extra = unusedVars.has(key) ? ' <span class="tag" style="border-color:#e6c35a;background:#fff7d1;color:#6a4f00;">no usada</span>' : ''; return `<tr><td>${escapeHtml(v.name)}${extra}</td><td>${escapeHtml(v.type)}</td><td>${escapeHtml(v.scope)}</td></tr>`; }).join('');
+  const html = `
+    <div class="grid-2">
+      <div>
+        <h3 style="margin:6px 0 8px;">Funciones</h3>
+        <table><thead><tr><th>Nombre</th><th>Retorno</th><th>Parámetros</th></tr></thead><tbody>${fRows||'<tr><td colspan=\"3\" style=\"opacity:.7;\">—</td></tr>'}</tbody></table>
+      </div>
+      <div>
+        <h3 style="margin:6px 0 8px;">Variables</h3>
+        <table><thead><tr><th>Nombre</th><th>Tipo</th><th>Ámbito</th></tr></thead><tbody>${vRows||'<tr><td colspan=\"3\" style=\"opacity:.7;\">—</td></tr>'}</tbody></table>
+      </div>
+    </div>`;
+  cont.innerHTML = html;
+}
+
+// ==================== Análisis Semántico =====================
+function semanticAnalyze(root, sym){
+  const errors=[...sym.errors];
+  const warnings=[];
+  const isNumeric=t=> t==='int'||t==='float';
+  const promote=(a,b)=> (a==='float'||b==='float')?'float':'int';
+  const assignable=(dst,src)=> dst===src || (dst==='float' && src==='int') || (dst==='void' && src==='void');
+  const fn=sym.maps.functions; const gvars=sym.maps.globals;
+  const localsByFunc=new Map();
+  sym.variables.forEach(v=>{ if(v.scope!=='global'){ if(!localsByFunc.has(v.scope)) localsByFunc.set(v.scope,new Map()); localsByFunc.get(v.scope).set(v.name, v.type); } });
+  // Seguimiento de uso de variables por ámbito
+  const usedVarsGlobal=new Set();
+  const usedVarsByFunc=new Map(); // funcName -> Set(names)
+  function markVarUsed(name, currentFunc){
+    if(currentFunc && localsByFunc.get(currentFunc)?.has(name)){
+      if(!usedVarsByFunc.has(currentFunc)) usedVarsByFunc.set(currentFunc,new Set());
+      usedVarsByFunc.get(currentFunc).add(name);
+    } else if(gvars.has(name)){
+      usedVarsGlobal.add(name);
+    }
+  }
+  function findCurrentFunction(stack){ for(let i=stack.length-1;i>=0;i--){ if(stack[i].label==='DefFunc'){ const name= stack[i].children.find(c=>c.token && c.token.type==='identificador')?.token?.value; return name||null; } } return null; }
+  function getVarType(name, currentFunc){ const loc= localsByFunc.get(currentFunc); if(loc && loc.has(name)) return loc.get(name); if(gvars.has(name)) return gvars.get(name); return null; }
+  function setAnno(node, type, note){ node.__sem = node.__sem || {}; if(type) node.__sem.type=type; if(note) node.__sem.note=note; }
+  // Extraer expresiones de primer nivel en Argumentos/ListaArgumentos
+  function extractArgExprs(n){ const out=[]; if(!n) return out; if(n.label==='Argumentos'){ const e=n.children && n.children.find(ch=> ch.label==='Expresion'); if(e) out.push(e); const lst=n.children && n.children.find(ch=> ch.label==='ListaArgumentos'); if(lst) out.push(...extractArgExprs(lst)); }
+    else if(n.label==='ListaArgumentos'){ const e=n.children && n.children.find(ch=> ch.label==='Expresion'); if(e) out.push(e); const lst=n.children && n.children.find(ch=> ch.label==='ListaArgumentos'); if(lst) out.push(...extractArgExprs(lst)); } return out; }
+  function infer(node, stack){
+    if(!node) return null;
+    const currentFunc = findCurrentFunction(stack);
+    if(node.label==='Termino'){
+      const c=node.children && node.children[0];
+      if(!c) return null;
+      if(c.label==='LlamadaFunc'){ const t = analyzeCall(c, stack); setAnno(node, t); return t; }
+      if(c.token){ const tk=c.token; let t=null;
+        if(tk.type==='identificador'){ t=getVarType(tk.value, currentFunc); if(!t) errors.push(`Identificador no declarado: '${tk.value}'`); else markVarUsed(tk.value, currentFunc); }
+        else if(tk.type==='entero') t='int';
+        else if(tk.type==='real') t='float';
+        else if(tk.type==='cadena') t='string';
+        setAnno(node, t); return t;
+      }
+      return null;
+    }
+    if(node.label==='LlamadaFunc'){
+      const t = analyzeCall(node, stack); setAnno(node, t); return t;
+    }
+    if(node.label==='Expresion'){
+      const kids=node.children||[];
+      if(kids.length===2 && kids[0].token){
+        const op=kids[0].token;
+        const t1=infer(kids[1], [...stack,node]);
+        if(op.type==='opNot'){ if(t1!=='bool') errors.push('Operador ! requiere bool'); setAnno(node,'bool'); return 'bool'; }
+        if(!isNumeric(t1)) errors.push('Operador unario requiere numérico'); const rt=t1; setAnno(node, rt); return rt;
+      }
+      if(kids.length===3 && kids[1].token){
+        const op=kids[1].token; const tL=infer(kids[0], [...stack,node]); const tR=infer(kids[2], [...stack,node]);
+        if(['opSuma','opMul'].includes(op.type)){ if(!(isNumeric(tL)&&isNumeric(tR))) errors.push(`Operador aritmético requiere numéricos (${op.value})`); const rt=promote(tL,tR); setAnno(node, rt); return rt; }
+        if(op.type==='opRelac'){ if(!(isNumeric(tL)&&isNumeric(tR))) errors.push('Operador relacional requiere numéricos'); setAnno(node,'bool'); return 'bool'; }
+        if(op.type==='opIgualdad'){ if(tL!==tR && !(isNumeric(tL)&&isNumeric(tR))) errors.push('Comparación entre tipos incompatibles'); setAnno(node,'bool'); return 'bool'; }
+        if(op.type==='opAnd' || op.type==='opOr'){ if(tL!=='bool'||tR!=='bool') errors.push('Operadores lógicos requieren bool'); setAnno(node,'bool'); return 'bool'; }
+      }
+      const sub = kids.find(k=>k.label==='Expresion') || kids[0];
+      const t = infer(sub, [...stack,node]); setAnno(node, t); return t;
+    }
+    if(node.label==='Sentencia'){
+      if(node.children && node.children.length>=4 && node.children[0].token && node.children[0].token.type==='identificador' && node.children[1].token && node.children[1].token.type==='='){
+        const id = node.children[0].token.value; const vt = getVarType(id, currentFunc); if(!vt) errors.push(`Variable no declarada en asignación: '${id}'`);
+        // contar LHS como uso también (escritura)
+        markVarUsed(id, currentFunc);
+        const exprNode = node.children[2]; const et = infer(exprNode, [...stack,node]); if(vt && et && !assignable(vt, et)) errors.push(`Asignación incompatible: ${vt} = ${et}`);
+      }
+      if(node.children && node.children[0] && node.children[0].token && node.children[0].token.type==='return'){
+        const funcName = currentFunc; const funcInfo = funcName? fn.get(funcName): null; const retType = funcInfo? funcInfo.returnType : 'void';
+        const valReg = node.children.find(ch=> ch.label==='ValorRegresa');
+        let et='void'; if(valReg){ const exp = valReg.children && valReg.children.find(ch=> ch.label==='Expresion'); if(exp){ et = infer(exp, [...stack,node]); } }
+        if(!assignable(retType, et)) errors.push(`Tipo de retorno incompatible en ${funcName||'(global)'}: se esperaba ${retType} y fue ${et}`);
+      }
+      if(node.children && node.children[0] && node.children[0].token && node.children[0].token.type==='if'){
+        const exp = node.children.find(ch=> ch.label==='Expresion'); const t = exp? infer(exp, [...stack,node]) : null; if(t!=='bool') errors.push('La condición de if debe ser bool');
+      }
+      if(node.children && node.children[0] && node.children[0].token && node.children[0].token.type==='while'){
+        const exp = node.children.find(ch=> ch.label==='Expresion'); const t = exp? infer(exp, [...stack,node]) : null; if(t!=='bool') errors.push('La condición de while debe ser bool');
+      }
+    }
+    if(node.children) node.children.forEach(ch=> infer(ch, [...stack,node]));
+    return null;
+  }
+  // Seguimiento de uso de funciones
+  const funcUse = new Map([...sym.maps.functions.keys()].map(k=> [k, false]));
+  function analyzeCall(node, stack){
+    const nameTok = node.children.find(c=>c.token && c.token.type==='identificador')?.token; const fname = nameTok? nameTok.value : '__anon';
+    const f = fn.get(fname); if(!f){ errors.push(`Llamada a función no declarada: ${fname}`); return null; }
+    funcUse.set(fname, true);
+    const argsNode = node.children.find(c=> c.label==='Argumentos');
+    const argExprs = extractArgExprs(argsNode);
+    const argTypes = argExprs.map(exp => infer(exp, stack));
+    if(argTypes.length !== f.params.length) errors.push(`Número de argumentos inválido al llamar ${fname}: se esperan ${f.params.length}, hay ${argTypes.length}`);
+    else {
+      for(let i=0;i<f.params.length;i++){ const pt=f.params[i].type; const at=argTypes[i]; if(!assignable(pt, at)) errors.push(`Argumento ${i+1} de ${fname}: se esperaba ${pt}, fue ${at}`); }
+    }
+    return f.returnType;
+  }
+  infer(root, []);
+  // No usados: funciones y variables por ámbito (parámetros incluidos)
+  const unusedFunctions = new Set();
+  for(const [fname, used] of funcUse){ if(!used && fname!=='main') unusedFunctions.add(fname); }
+  const unusedVariables = [];
+  // Globales
+  for(const name of sym.maps.globals.keys()){ if(!usedVarsGlobal.has(name)) { unusedVariables.push({name, scope:'global'}); } }
+  // Locales por función
+  for(const [fname, locals] of localsByFunc.entries()){
+    const used = usedVarsByFunc.get(fname) || new Set();
+    for(const name of locals.keys()){ if(!used.has(name)) unusedVariables.push({name, scope:fname}); }
+  }
+  // warnings legibles
+  for(const f of unusedFunctions){ warnings.push(`Función no utilizada: ${f}`); }
+  for(const v of unusedVariables){ warnings.push(`Variable no usada en ${v.scope}: ${v.name}`); }
+  return { errors, warnings, unused:{ functions:[...unusedFunctions], variables: unusedVariables } };
+}
+
+function renderSemanticAnalysis(sem){ const cont=document.getElementById('analisis-semantico'); if(!cont) return; if(!sem||!sem.errors) { cont.innerHTML=''; return; } let html=''; if(sem.errors.length===0){ html += '<div class="success">Análisis semántico sin errores</div>'; } else { html += `<div class=\"error\"><strong>${sem.errors.length} error(es) semántico(s):</strong><br>${sem.errors.map(e=>escapeHtml(e)).join('<br>')}</div>`; } if(sem.warnings && sem.warnings.length){ html += `<div class=\"warning\" style=\"margin-top:8px;\"><strong>${sem.warnings.length} advertencia(s):</strong><br>${sem.warnings.map(w=>escapeHtml(w)).join('<br>')}</div>`; } cont.innerHTML = html; }
+
+// ==================== Árbol Semántico =====================
+function buildSemanticTreeHTML(node){ if(!node) return ''; const isTerminal=node.type==='T'||(node.token && node.children.length===0); const hasChildren=node.children&&node.children.length; let label = isTerminal? `<span class=\"node-type\">${escapeHtml(node.label)}</span>${node.token?`: <span class=\"node-token\">${escapeHtml(node.token.value)}</span>`:''}` : `<span class=\"node-type\">${escapeHtml(node.label)}</span>`;
+  if(node.__sem && node.__sem.type){ label += ` <span class=\"tag type-${escapeHtml(node.__sem.type)}\">${escapeHtml(node.__sem.type)}</span>`; }
+  if(node.__sem && node.__sem.note){ label += ` <span class=\"node-anno\">${escapeHtml(node.__sem.note)}</span>`; }
+  const cls='node-label '+(isTerminal?'node-terminal':'')+(hasChildren?' has-children':'');
+  if(!hasChildren){ return `<ul><li class=\"leaf\"><span class=\"${cls}\">${label}</span></li></ul>`; }
+  let html=`<ul><li class=\"branch\"><span class=\"${cls}\">${label}</span>`; node.children.forEach(ch=> html+=buildSemanticTreeHTML(ch)); html+='</li></ul>'; return html; }
+
+function renderSemanticTree(root){ const cont=document.getElementById('arbol-semantico'); if(!cont){ return; } cont.innerHTML = `<div class=\"tree\">${buildSemanticTreeHTML(root)}</div>`; }
+
+// ==================== Generación de Ensamblador (demo) =====================
+function generarASMDeEjemplo(){
+  // Usa el AST actual; si no existe, analiza el ejemplo por comodidad.
+  let root = ultimoArbol;
+  if(!root){ cargarEjemplo(); analizar(); root = ultimoArbol; }
+  if(!root){ document.getElementById('asm-code').textContent = '; No hay AST disponible'; return; }
+  const sym = buildSymbolTable(root);
+  const asm = generateAssembly(root, sym);
+  document.getElementById('asm-code').textContent = asm;
+}
+
+function copiarASM(){ const el=document.getElementById('asm-code'); if(!el) return; navigator.clipboard.writeText(el.textContent||''); }
+function descargarASM(){ const el=document.getElementById('asm-code'); if(!el) return; const data=el.textContent||''; const blob=new Blob([data],{type:'text/plain'}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='programa.asm'; a.click(); setTimeout(()=> URL.revokeObjectURL(a.href), 1000); }
+
+// Generador simplificado estilo stack VM (no ISA real). Instrucciones básicas: 
+// - PUSH <const|label>
+// - LOAD <var>
+// - STORE <var>
+// - POP <var>
+// - ADD, SUB, MUL, DIV
+// - CMP, JE, JNE, JL, JG, JLE, JGE, AND, OR, NOT, JZ
+// - CALL <func>, RET, HALT
+// - LABEL <name>, JMP <name>
+function generateAssembly(root, sym){
+  const lines=[];
+  const label=(()=>{ let i=0; return (p)=> `${p}_${i++}`; })();
+  const stringLits=[]; // {name, text}
+  function addStringLit(text){ const existing=stringLits.find(s=> s.text===text); if(existing) return existing.name; const name=label('str'); stringLits.push({name,text}); return name; }
+  // Mapa de ámbitos
+  const globals = new Set([...sym.maps.globals.keys()]);
+  const funcParams = new Map(sym.functions.map(f=> [f.name, f.params.map(p=> p.name)]));
+  const funcLocals = new Map(); // fname -> Set(local var names)
+  sym.variables.forEach(v=>{ if(v.scope!=='global'){ if(!funcLocals.has(v.scope)) funcLocals.set(v.scope, new Set()); funcLocals.get(v.scope).add(v.name); } });
+  function isParam(name, fname){ return (funcParams.get(fname)||[]).includes(name); }
+  function isLocal(name, fname){ return funcLocals.get(fname)?.has(name); }
+  function varLabel(name, fname){ if(fname && (isLocal(name,fname) || isParam(name,fname))) return `${fname}_${name}`; return name; }
+  // Declaración de datos (globals, strings, locales/params)
+  lines.push('; ===== DATA =====');
+  const globList=[...globals];
+  if(globList.length){ globList.forEach(g=> lines.push(`${g}: DW 0`)); }
+  else lines.push('; (sin variables globales)');
+  // Reservar locales y parámetros como variables de memoria simples
+  sym.functions.forEach(f=>{
+    const fname=f.name;
+    // parámetros
+    (f.params||[]).forEach(p=>{ lines.push(`${fname}_${p.name}: DW 0`); });
+    // locales
+    (funcLocals.get(fname)||new Set()).forEach(vn=>{ if(!(f.params||[]).some(p=>p.name===vn)) lines.push(`${fname}_${vn}: DW 0`); });
+  });
+  // Strings (se rellenan al final tras caminar el árbol)
+  lines.push('');
+  // Código por funciones
+  lines.push('; ===== CODE =====');
+  const funcs = sym.functions.map(f=>f.name);
+  // Asegurar main al final para HALT
+  const mainIndex = funcs.indexOf('main');
+  const order = funcs.slice(0);
+  // Emisión de cada función
+  const funcBodies = [];
+  function genExpr(node, currentFunc){
+    // retorna tipo inferido; emite en lines directamente
+    if(!node) return null;
+    if(node.label==='Termino'){
+      const c=node.children[0];
+      if(c.label==='LlamadaFunc'){ genCall(c, currentFunc); return c.__sem?.type||null; }
+      const tk=c.token; if(tk.type==='identificador'){ lines.push(`LOAD ${varLabel(tk.value, currentFunc)}`); return c.__sem?.type||null; }
+      if(tk.type==='entero'){ lines.push(`PUSH ${tk.value}`); return 'int'; }
+      if(tk.type==='real'){ lines.push(`PUSH ${tk.value}`); return 'float'; }
+      if(tk.type==='cadena'){ const id = addStringLit(tk.value); lines.push(`PUSH ${id}`); return 'string'; }
+      return null;
+    }
+    if(node.label==='Expresion'){
+      const k=node.children;
+      if(k.length===2 && k[0].token){ // unario
+        const op=k[0].token; genExpr(k[1], currentFunc); if(op.type==='opNot') lines.push('NOT'); return k[1].__sem?.type||null;
+      }
+      if(k.length===3 && k[1].token){ // binario
+        const op=k[1].token; genExpr(k[0], currentFunc); genExpr(k[2], currentFunc);
+        if(op.type==='opSuma'){ lines.push(op.value==='-'?'SUB':'ADD'); }
+        else if(op.type==='opMul'){ lines.push(op.value==='/'?'DIV':'MUL'); }
+        if(op.type==='opRelac'){
+          // Comparar: deja bool en la pila
+          lines.push(`CMP`);
+          const ltrue=label('LTRUE'), lend=label('LEND');
+          if(op.value==='==') lines.push(`JE ${ltrue}`);
+          else if(op.value==='!=') lines.push(`JNE ${ltrue}`);
+          else if(op.value==='<' ) lines.push(`JL ${ltrue}`);
+          else if(op.value==='>' ) lines.push(`JG ${ltrue}`);
+          else if(op.value==='<=') lines.push(`JLE ${ltrue}`);
+          else if(op.value==='>=') lines.push(`JGE ${ltrue}`);
+          lines.push('PUSH 0'); lines.push(`JMP ${lend}`); lines.push(`${ltrue}:`); lines.push('PUSH 1'); lines.push(`${lend}:`);
+        }
+        else if(op.type==='opIgualdad'){
+          const ltrue=label('LTRUE'), lend=label('LEND');
+          lines.push('CMP');
+          if(op.value==='==') lines.push(`JE ${ltrue}`); else lines.push(`JNE ${ltrue}`);
+          lines.push('PUSH 0'); lines.push(`JMP ${lend}`); lines.push(`${ltrue}:`); lines.push('PUSH 1'); lines.push(`${lend}:`);
+        }
+        else if(op.type==='opAnd'){ lines.push('AND'); }
+        else if(op.type==='opOr'){ lines.push('OR'); }
+        return node.__sem?.type||null;
+      }
+      // Paréntesis u otro caso: evaluar hijo
+      const sub = k.find(x=> x.label==='Expresion') || k[0]; return genExpr(sub, currentFunc);
+    }
+    return null;
+  }
+  function genCall(node, currentFunc){
+    const fname = node.children.find(c=>c.token && c.token.type==='identificador')?.token?.value;
+    // Evaluar argumentos (en orden)
+    const argsNode = node.children.find(c=> c.label==='Argumentos');
+    const argExprs = (function extractArgExprs(n){ const out=[]; if(!n) return out; if(n.label==='Argumentos'){ const e=n.children && n.children.find(ch=> ch.label==='Expresion'); if(e) out.push(e); const lst=n.children && n.children.find(ch=> ch.label==='ListaArgumentos'); if(lst) out.push(...extractArgExprs(lst)); } else if(n.label==='ListaArgumentos'){ const e=n.children && n.children.find(ch=> ch.label==='Expresion'); if(e) out.push(e); const lst=n.children && n.children.find(ch=> ch.label==='ListaArgumentos'); if(lst) out.push(...extractArgExprs(lst)); } return out; })(argsNode);
+    const params = funcParams.get(fname)||[];
+    argExprs.forEach((e,i)=> { genExpr(e, currentFunc); const pName=params[i]||`arg${i}`; lines.push(`STORE ${varLabel(pName, fname)}`); });
+    lines.push(`CALL ${fname}`);
+  }
+  function genStatement(node, currentFunc){
+    if(node.label==='Sentencia'){
+      // asignación id = Expresion ;
+      if(node.children && node.children[0]?.token?.type==='identificador' && node.children[1]?.token?.type==='='){
+        const id=node.children[0].token.value; genExpr(node.children[2], currentFunc); lines.push(`STORE ${varLabel(id, currentFunc)}`); return;
+      }
+      // return Expr ;
+      if(node.children && node.children[0]?.token?.type==='return'){
+        const valReg = node.children.find(ch=> ch.label==='ValorRegresa');
+        const exp = valReg?.children?.find(ch=> ch.label==='Expresion');
+        if(exp){ genExpr(exp, currentFunc); }
+        lines.push('RET'); return;
+      }
+      // if (Expresion) SentenciaBloque Otro
+      if(node.children && node.children[0]?.token?.type==='if'){
+        const exp = node.children.find(ch=> ch.label==='Expresion');
+        const lElse = label('ELSE'); const lEnd = label('ENDIF');
+        genExpr(exp, currentFunc); lines.push(`JZ ${lElse}`);
+        const sb = node.children.find(ch=> ch.label==='SentenciaBloque'); genSentenciaBloque(sb, currentFunc);
+        lines.push(`JMP ${lEnd}`);
+        lines.push(`${lElse}:`);
+        const otro = node.children.find(ch=> ch.label==='Otro'); if(otro){ const sb2 = otro.children && otro.children.find(ch=> ch.label==='SentenciaBloque'); if(sb2) genSentenciaBloque(sb2, currentFunc); }
+        lines.push(`${lEnd}:`); return;
+      }
+      // while (Expresion) Bloque
+      if(node.children && node.children[0]?.token?.type==='while'){
+        const lTop = label('WTOP'); const lEnd = label('WEND');
+        lines.push(`${lTop}:`);
+        const exp = node.children.find(ch=> ch.label==='Expresion'); genExpr(exp, currentFunc); lines.push(`JZ ${lEnd}`);
+        const bl = node.children.find(ch=> ch.label==='Bloque'); genBloque(bl, currentFunc);
+        lines.push(`JMP ${lTop}`);
+        lines.push(`${lEnd}:`); return;
+      }
+      // llamada como sentencia: LlamadaFunc ;
+      if(node.children && node.children[0]?.label==='LlamadaFunc'){
+        genCall(node.children[0], currentFunc); return;
+      }
+    }
+  }
+  function genSentencias(node, currentFunc){ if(!node) return; if(node.label==='ε') return; if(node.label==='Sentencias'){ genStatement(node.children[0], currentFunc); genSentencias(node.children[1], currentFunc); return; } genStatement(node, currentFunc); }
+  function genSentenciaBloque(node, currentFunc){ if(!node) return; if(node.label==='SentenciaBloque'){ if(node.children[0].label==='Bloque') genBloque(node.children[0], currentFunc); else genStatement(node.children[0], currentFunc); } }
+  function genBloque(node, currentFunc){ if(!node) return; // { Sentencias }
+    const sents = node.children?.find(ch=> ch.label==='Sentencias'); genSentencias(sents, currentFunc);
+  }
+
+  // Emitir cada función
+  function emitFunction(defFunc){
+    const retType=defFunc.children.find(c=>c.token && c.token.type==='tipo')?.token?.value||'void';
+    const name=defFunc.children.find(c=>c.token && c.token.type==='identificador')?.token?.value||'__anon';
+    lines.push(``);
+    lines.push(`; ---- function ${name} : ${retType}`);
+    lines.push(`${name}:`);
+    // Protocolo: los parámetros ya quedaron en memoria por el caller
+    // cuerpo
+    const bloq = defFunc.children.find(c=> c.label==='BloqFunc');
+    const defLoc = bloq?.children?.find(ch=> ch.label==='DefLocales');
+    (function walkDefLocales(n){ if(!n) return; if(n.label==='ε') return; if(n.label==='DefLocales' && n.children && n.children.length===2){
+      const a=n.children[0]; const b=n.children[1];
+      if(a.label==='DefLocal' && a.children[0]){ if(a.children[0].label==='DefVar'){ /* reserva hecha en DATA */ }
+        else genStatement(a.children[0], name);
+      }
+      walkDefLocales(b);
+    } })(defLoc);
+    // Agregar RET defensivo al final de la función
+    lines.push('RET');
+  }
+
+  (function walk(node){ if(!node) return; if(node.label==='DefFunc') emitFunction(node); (node.children||[]).forEach(walk); })(root);
+  // punto de entrada
+  if(mainIndex>=0){ lines.push(''); lines.push('; ---- entry'); lines.push('CALL main'); lines.push('HALT'); }
+  else { lines.push('HALT'); }
+  // Emitir strings al final de DATA (para simplificar, los agregamos al final del output)
+  if(stringLits.length){ lines.unshift('; ===== STRINGS ====='); stringLits.forEach(s=> lines.unshift(`${s.name}: DB "${s.text.replace(/"/g,'\\"')}"`)); }
+  return lines.join('\n');
+}
 
 // ===== Exportación Árbol y Tokens =====
 function astToObject(node){ if(!node) return null; return { label: node.label, tipo: node.type, token: node.token? {type: node.token.type, value: node.token.value, pos: node.token.pos}: null, hijos: node.children? node.children.map(c=>astToObject(c)) : [] }; }
@@ -365,7 +833,13 @@ function escapeHtml(str){ return str.replace(/[&<>"']/g, c=> ({'&':'&amp;','<':'
 // ==================== Ejemplo =====================
 const ejemplo = `int a;\nint suma(int a, int b){\n  return a + b;\n}\n\nint main(){\n  float a;\n  int b;\n  int c;\n  c = a + b;\n  c = suma(8, 9);\n}`;
 function cargarEjemplo(){ document.getElementById('source').value = ejemplo; }
-window.onload = () => { cargarEjemplo(); analizar(); };
+function forceReload(){ const url = new URL(window.location.href); url.searchParams.set('v', Date.now()); window.location.replace(url.toString()); }
+window.onload = () => {
+  const ver = document.getElementById('app-version');
+  if(ver){ const dt=new Date(); ver.textContent = `Versión cargada: ${dt.toLocaleDateString()} ${dt.toLocaleTimeString()}`; }
+  cargarEjemplo();
+  analizar();
+};
 
 // ==================== Animación LR (demo estática) =====================
 const steps1=[
